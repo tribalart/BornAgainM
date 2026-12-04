@@ -337,7 +337,7 @@ namespace BornAgainM
                         // Confirm the swap landed, with a ~300 ms pacing floor and a 2 s timeout.
                         bool confirmed = false;
                         float waited = 0f;
-                        float floor = UnityEngine.Random.Range(0.222f, 0.259f);  // ~0.30-0.35 / 1.35
+                        float floor = UnityEngine.Random.Range(0.180f, 0.222f);  // ~0.30-0.35 / 1.35
                         while (waited < 2f)
                         {
                             yield return new WaitForSeconds(0.025f);
