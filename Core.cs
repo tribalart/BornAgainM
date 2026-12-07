@@ -2,12 +2,11 @@ using System;
 using MelonLoader;
 using UnityEngine;
 using Il2Cpp;
-using Il2CppZero.Game.Shared;
 using HarmonyLib;
 using System.Threading.Tasks;
 
 [assembly: MelonInfo(typeof(BornAgainM.Core), "BornAgainM", "2.0.10", "Toi")]
-[assembly: MelonGame("Unnamed Studios", "Born Again")]
+[assembly: MelonGame("Giant Blade", "Born Again")]
 
 namespace BornAgainM
 {

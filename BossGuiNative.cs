@@ -183,7 +183,7 @@ namespace BornAgainM
             catch { }
         }
 
-        private struct Entry { public uint id; public Row row; public Entity ent; public bool dead; public bool spawnable; }
+        private struct Entry { public uint id; public Row row; public EntityView ent; public bool dead; public bool spawnable; }
 
         /// <summary>Sort rank: alive 0, spawnable 1, dead 2.</summary>
         private static int Rank(Entry e) => e.spawnable ? 1 : (e.dead ? 2 : 0);
@@ -196,7 +196,7 @@ namespace BornAgainM
             var world = World.Instance;
             if (world == null) return;
 
-            var bosses = world.GetBosses();
+            var bosses = world.Entities?.Bosses;
             var present = new System.Collections.Generic.HashSet<uint>();
             var entries = new System.Collections.Generic.List<Entry>();
 
@@ -207,12 +207,12 @@ namespace BornAgainM
                 try { count = bosses.Count(); } catch { count = 0; }
                 for (int i = 0; i < count; i++)
                 {
-                    Entity boss;
+                    EntityView boss;
                     try { boss = bosses.ElementAt(i); } catch { continue; }
                     if (boss == null) continue;
                     if (BossDefs.IsClone(boss)) continue;   // boss clones (Clone flag), e.g. Kitsune's
                     uint id;
-                    try { id = boss.EntityId; } catch { continue; }
+                    try { id = (uint)boss.EntityId; } catch { continue; }
                     present.Add(id);
 
                     if (!rows.TryGetValue(id, out var row))
@@ -235,8 +235,8 @@ namespace BornAgainM
                     if (present.Contains(kv.Key)) continue;
                     var row = kv.Value;
                     if (row.spawnable) continue;   // handled in step 2b
-                    Entity e = null;
-                    try { e = world.GetEntity(kv.Key); } catch { }
+                    EntityView e = null;
+                    try { e = world.GetEntity((int)kv.Key); } catch { }
                     if (e != null)
                     {
                         // Still in the world (invisible): keep it and update.
@@ -291,14 +291,14 @@ namespace BornAgainM
         }
 
         /// <summary>A boss counts as dead when its Dead flag is set or its health is at or below 0.</summary>
-        private static bool IsDead(Entity boss)
+        private static bool IsDead(EntityView boss)
         {
             try { int hp = boss.Health; return boss.Dead || hp <= 0; } catch { return false; }
         }
 
         /// <summary>Create a boss row: solid background, left portrait, name label and HP bar with a
         /// centered value.</summary>
-        private Row CreateRow(Entity boss)
+        private Row CreateRow(EntityView boss)
         {
             ushort ptype = 0;
             try { if (boss.Definition != null) ptype = boss.Definition.Type; } catch { }
@@ -396,7 +396,7 @@ namespace BornAgainM
         {
             try
             {
-                var e = world._controlledEntity;
+                var e = world.Entities?.Controlled;
                 var map = world._map;
                 if (e == null || map == null) return null;
                 var p = e._position;
@@ -481,7 +481,7 @@ namespace BornAgainM
 
         /// <summary>Update a boss row: refresh the portrait if needed, and show either the HP bar and
         /// value or a "dead" label.</summary>
-        private void UpdateRow(Row row, Entity boss)
+        private void UpdateRow(Row row, EntityView boss)
         {
             try
             {

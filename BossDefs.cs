@@ -35,7 +35,7 @@ namespace BornAgainM
         }
 
         /// <summary>Display filter: the entity's definition has the Clone flag.</summary>
-        public static bool IsClone(Il2Cpp.Entity e)
+        public static bool IsClone(Il2Cpp.EntityView e)
         {
             try { return e?.Definition != null && ((uint)e.Definition.Flags & (uint)ObjectFlags.Clone) != 0; }
             catch { return false; }

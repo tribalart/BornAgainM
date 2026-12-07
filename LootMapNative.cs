@@ -192,7 +192,7 @@ namespace BornAgainM
         private static void LoadWorldMap()
         {
             Il2CppRonin.Model.Files.Map.MapFile mapFile;
-            var stream = Il2Cpp.Data.OpenRead(WORLD_MAP_FILE);
+            var stream = Il2Cpp.ContentFiles.OpenRead(WORLD_MAP_FILE);
             try { mapFile = Il2CppRonin.Model.Files.Map.MapFile.Read(stream); }
             finally { stream?.Dispose(); }
             if (mapFile?.Header == null || mapFile.Chunks == null) { MelonLogger.Warning("[LootMapNative] overworld.map unreadable"); return; }
@@ -536,7 +536,7 @@ namespace BornAgainM
                 if (builder == null) return;
                 var value = new Il2CppRonin.Model.Structs.ItemValue(type, 1);
                 Func<Il2CppRonin.Model.Enums.StatType, int> stats = _ => 0;
-                Action<TooltipBuilder> build = b => TooltipExtensions.BuildItem(b, value, stats, false);
+                Action<TooltipBuilder> build = b => ItemTooltip.BuildItem(b, value, stats, false);
                 tooltip = builder.Build(screenPos, build, default);
                 tooltipItem = type;
             }

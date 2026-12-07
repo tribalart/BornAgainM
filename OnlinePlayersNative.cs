@@ -15,7 +15,6 @@ using Il2CppRonin.Model.Data;
 using Il2CppRonin.Model.Definitions;
 using Il2CppRonin.Model.Modifiers;
 using Il2CppRonin.Model.Simulation;
-using Il2CppRonin.Model.Simulation.Components;
 using Il2CppTMPro;
 
 namespace BornAgainM
@@ -52,7 +51,7 @@ namespace BornAgainM
         private TMP_FontAsset gameFont;
         private Material gameFontMat;
         private SpriteLibrary spriteLib;    // stat icons
-        private Slot slotTemplate;          // native prefab cloned for equipment slots
+        private ItemSlot slotTemplate;          // native prefab cloned for equipment slots
         private Portrait portraitTemplate;  // native prefab cloned for the player portrait (head + hat)
         private bool assetsLogged;
 
@@ -172,7 +171,7 @@ namespace BornAgainM
             {
                 try
                 {
-                    var all = Resources.FindObjectsOfTypeAll<Slot>();
+                    var all = Resources.FindObjectsOfTypeAll<ItemSlot>();
                     if (all != null && all.Length > 0) slotTemplate = all[0];
                 }
                 catch { }
@@ -426,7 +425,7 @@ namespace BornAgainM
             if (world == null) return result;
 
             Il2CppSystem.Collections.Generic.IEnumerable<Character> chars = null;
-            try { chars = world.Characters; } catch { }
+            try { chars = world.Entities?.Characters; } catch { }
             if (chars == null) return result;
 
             int count = 0;
@@ -472,7 +471,7 @@ namespace BornAgainM
             if (world == null || listRoot == null) return;
 
             Character controlled = null;
-            try { controlled = world._controlledEntity?.TryCast<Character>(); } catch { }
+            try { controlled = world.Entities?.Controlled?.TryCast<Character>(); } catch { }
 
             var snap = Snapshot(controlled);
             var present = new HashSet<long>();
@@ -526,124 +525,105 @@ namespace BornAgainM
             try
             {
                 Character c;
-                if (world.TryGetCharacter(pid, out c) && c != null) return c;
+                if (world.Entities != null && world.Entities.TryGetCharacter(pid, out c) && c != null) return c;
             }
             catch { }
             return null;
         }
 
         // ============================================================================
-        //  Entity state read by raw pointer.
+        //  Entity state (EntitiesDb).
         //
-        //  The managed copy of EntityState (via GetEntityById or ch.State) loses its
-        //  fixed-buffer fields (Equips, Blessings). The game's BuildCharacter reads the
-        //  native pointer returned by Entity.get_State() instead, so we do the same: call
-        //  get_State natively to get the EntityState pointer, then read at the real offsets:
-        //    Equips    @ State+0x29 : 5 x ItemValue (ushort Type + int Count, 6 bytes each).
-        //    Blessings @ State+0x98 : SlotCount byte, then relative bytes (Blessings.FromRelative).
+        //  EntityView.State is an EntityData handle into the entity database. Equips are read
+        //  with the game's EntityDataExtensions.GetEquip (slots 0..4). Blessings come from
+        //  EntityDataExtensions.GetBlessings, which returns BlessingsData: the interop copy of
+        //  that struct truncates its fixed buffer, so the native function is called directly
+        //  with a raw return buffer (SlotCount byte, then relative bytes, Blessings.FromRelative).
         // ============================================================================
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
-        private delegate IntPtr GetStateFn(IntPtr thisPtr, IntPtr methodInfo);
+        private delegate IntPtr GetBlessingsFn(IntPtr retBuf, IntPtr entityData, IntPtr methodInfo);
 
-        private static IntPtr _getStateMethod;
-        private static GetStateFn _getState;
+        private static IntPtr _getBlessingsMethod;
+        private static GetBlessingsFn _getBlessings;
 
-        private const int OFF_EQUIPS = 0x29;
-        private const int OFF_BLESSINGS = 0x98;
+        private const int BLESSINGS_SIZE = 19;   // BlessingsData.Size
+        private static bool _loggedNoSprite;
 
-        /// <summary>Call the native <c>Entity.get_State</c> to obtain the raw EntityState pointer,
-        /// resolving and caching the method pointer on first use.</summary>
-        private bool TryGetStatePtr(Character ch, out IntPtr statePtr)
+        /// <summary>Get the character's EntityData handle.</summary>
+        private static bool TryGetState(Character ch, out Il2CppEntitiesDb.EntityData state)
         {
-            statePtr = IntPtr.Zero;
+            state = null;
             try
             {
                 if (ch == null || ch.Pointer == IntPtr.Zero) return false;
-                if (_getState == null)
-                {
-                    IntPtr k = IL2CPP.il2cpp_object_get_class(ch.Pointer);
-                    IntPtr m = IntPtr.Zero;
-                    while (k != IntPtr.Zero && m == IntPtr.Zero)
-                    {
-                        m = IL2CPP.il2cpp_class_get_method_from_name(k, "get_State", 0);
-                        if (m == IntPtr.Zero) k = IL2CPP.il2cpp_class_get_parent(k);
-                    }
-                    if (m == IntPtr.Zero) return false;
-                    _getStateMethod = m;
-                    IntPtr fn = Marshal.ReadIntPtr(m);   // methodPointer = first field of MethodInfo
-                    if (fn == IntPtr.Zero) return false;
-                    _getState = Marshal.GetDelegateForFunctionPointer<GetStateFn>(fn);
-                }
-                statePtr = _getState(ch.Pointer, _getStateMethod);
-                return statePtr != IntPtr.Zero;
+                state = ch.State;
+                return state != null && state.Pointer != IntPtr.Zero;
             }
             catch { return false; }
         }
 
-        /// <summary>Read the 5 equipped items from the EntityState (Equips @ State+0x29).</summary>
-        private static List<ItemValue> ReadEquipsPtr(IntPtr statePtr)
+        /// <summary>Read the 5 equipped items (EntityDataExtensions.GetEquip).</summary>
+        private static List<ItemValue> ReadEquips(Il2CppEntitiesDb.EntityData state)
         {
             var list = new List<ItemValue>();
-            if (statePtr == IntPtr.Zero) return list;
+            if (state == null) return list;
             for (int i = 0; i < 5; i++)
             {
-                try
-                {
-                    int off = OFF_EQUIPS + i * 6;
-                    ushort type = (ushort)Marshal.ReadInt16(statePtr, off);
-                    int count = Marshal.ReadInt32(statePtr, off + 2);
-                    list.Add(new ItemValue(type, count));
-                }
+                try { list.Add(EntityDataExtensions.GetEquip(ref state, i)); }
                 catch { list.Add(ItemValue.Empty); }
             }
             return list;
         }
 
-        /// <summary>Return the equipped thread blessing ("Fate" / "Discovery" / "Doom"), or "" if
-        /// none, by scanning the blessing slots (Blessings @ State+0x98).</summary>
-        private static string ReadThreadPtr(IntPtr statePtr)
-        {
-            if (statePtr == IntPtr.Zero) return "";
-            try
-            {
-                int slots = Marshal.ReadByte(statePtr, OFF_BLESSINGS);
-                if (slots > 9) slots = 9;
-                for (int i = 0; i < slots; i++)
-                {
-                    byte rel = Marshal.ReadByte(statePtr, OFF_BLESSINGS + 1 + i);
-                    ushort abs = 0;
-                    try { abs = Il2CppRonin.Model.Functions.Blessings.FromRelative(rel); } catch { }
-                    switch (abs)
-                    {
-                        case 40960: return "Fate";
-                        case 40962: return "Discovery";
-                        case 40963: return "Doom";
-                    }
-                }
-            }
-            catch { }
-            return "";
-        }
-
-        /// <summary>Return every equipped blessing (absolute type ids) so their icons can be drawn.</summary>
-        private static List<ushort> ReadBlessingsPtr(IntPtr statePtr)
+        /// <summary>Call the native EntityDataExtensions.GetBlessings and return the absolute
+        /// blessing types of the filled slots.</summary>
+        private static List<ushort> ReadBlessingTypes(Il2CppEntitiesDb.EntityData state)
         {
             var list = new List<ushort>();
-            if (statePtr == IntPtr.Zero) return list;
+            if (state == null || state.Pointer == IntPtr.Zero) return list;
+            IntPtr buf = IntPtr.Zero;
             try
             {
-                int slots = Marshal.ReadByte(statePtr, OFF_BLESSINGS);
-                if (slots > 9) slots = 9;
-                for (int i = 0; i < slots; i++)
+                if (_getBlessings == null)
                 {
-                    byte rel = Marshal.ReadByte(statePtr, OFF_BLESSINGS + 1 + i);
+                    IntPtr k = Il2CppClassPointerStore.GetNativeClassPointer(typeof(EntityDataExtensions));
+                    IntPtr m = IL2CPP.il2cpp_class_get_method_from_name(k, "GetBlessings", 1);
+                    if (m == IntPtr.Zero) return list;
+                    IntPtr fn = Marshal.ReadIntPtr(m);   // methodPointer = first field of MethodInfo
+                    if (fn == IntPtr.Zero) return list;
+                    _getBlessingsMethod = m;
+                    _getBlessings = Marshal.GetDelegateForFunctionPointer<GetBlessingsFn>(fn);
+                }
+                buf = Marshal.AllocHGlobal(32);
+                for (int i = 0; i < 32; i++) Marshal.WriteByte(buf, i, 0);
+                IntPtr data = IL2CPP.il2cpp_object_unbox(state.Pointer);
+                _getBlessings(buf, data, _getBlessingsMethod);
+                int slots = Marshal.ReadByte(buf, 0);
+                if (slots > 9) slots = 9;
+                for (int i = 0; i < slots && 1 + i < BLESSINGS_SIZE; i++)
+                {
+                    byte rel = Marshal.ReadByte(buf, 1 + i);
                     ushort abs = 0;
                     try { abs = Il2CppRonin.Model.Functions.Blessings.FromRelative(rel); } catch { }
                     if (abs != 0) list.Add(abs);
                 }
             }
             catch { }
+            finally { if (buf != IntPtr.Zero) Marshal.FreeHGlobal(buf); }
             return list;
+        }
+
+        /// <summary>Return the equipped thread blessing ("Fate" / "Discovery" / "Doom"), or "" if none.</summary>
+        private static string ThreadOf(List<ushort> blessings)
+        {
+            foreach (var abs in blessings)
+                switch (abs)
+                {
+                    case 40960: return "Fate";
+                    case 40962: return "Discovery";
+                    case 40963: return "Doom";
+                }
+            return "";
         }
 
         /// <summary>Format a color as a six-digit "RRGGBB" hex string for TMP rich text.</summary>
@@ -761,7 +741,7 @@ namespace BornAgainM
         {
             try
             {
-                row.entityId = ch.EntityId;
+                row.entityId = (uint)ch.EntityId;
                 ushort ptype = 0, hat = 0;
                 try { if (ch.Definition != null) ptype = ch.Definition.Type; } catch { }
                 try { hat = ch.HatType; } catch { }
@@ -776,12 +756,12 @@ namespace BornAgainM
                 int lvl = 0;
                 try { lvl = ch.Level; } catch { }
 
-                // Thread color read by pointer (EntityState blessings): Fate red / Discovery green / Doom purple.
+                // Thread color from the entity's blessings: Fate red / Discovery green / Doom purple.
                 Color col = Color.white;
                 try
                 {
-                    if (TryGetStatePtr(ch, out var sp))
-                        col = ThreadColor(ReadThreadPtr(sp));
+                    if (TryGetState(ch, out var st))
+                        col = ThreadColor(ThreadOf(ReadBlessingTypes(st)));
                 }
                 catch { }
 
@@ -886,13 +866,12 @@ namespace BornAgainM
             try { s.name = ch.EntityName; } catch { }
             if (string.IsNullOrEmpty(s.name)) s.name = "???";
 
-            IntPtr statePtr; bool hasState = false;
-            try { hasState = TryGetStatePtr(ch, out statePtr); } catch { statePtr = IntPtr.Zero; }
+            bool hasState = TryGetState(ch, out var state);
             if (hasState)
             {
-                try { s.thread = ReadThreadPtr(statePtr); } catch { }
-                try { s.blessings = ReadBlessingsPtr(statePtr); } catch { }
-                try { s.equips = ReadEquipsPtr(statePtr); } catch { }
+                try { s.blessings = ReadBlessingTypes(state); } catch { }
+                try { s.thread = ThreadOf(s.blessings ?? new List<ushort>()); } catch { }
+                try { s.equips = ReadEquips(state); } catch { }
             }
             s.thread ??= "";
             s.threadColor = ThreadColor(s.thread);
@@ -977,7 +956,7 @@ namespace BornAgainM
             {
                 var slotGo = equipSlots[i];
                 if (slotGo == null) continue;
-                var slot = slotGo.GetComponent<Slot>();
+                var slot = slotGo.GetComponent<ItemSlot>();
                 var iv = i < equips.Count ? equips[i] : ItemValue.Empty;
                 if (slot == null || iv.Type == 0) { slotGo.SetActive(false); continue; }
 
@@ -997,6 +976,13 @@ namespace BornAgainM
                         slot.ItemImage.color = Color.white;
                         slot.ItemImage.material = null;   // default UI material (the silhouette shader renders white)
                         slot.ItemImage.enabled = sp != null;
+                        // The game hides an empty slot's image by deactivating its GameObject.
+                        slot.ItemImage.gameObject.SetActive(sp != null);
+                    }
+                    if (sp == null && !_loggedNoSprite)
+                    {
+                        _loggedNoSprite = true;
+                        MelonLogger.Warning($"[OnlinePlayersNative] no display sprite for item {iv.Type}");
                     }
                     // Set _itemValue so the slot's native tooltip shows the item detail on hover.
                     try { slot._itemValue = iv; } catch { }
@@ -1034,7 +1020,7 @@ namespace BornAgainM
                     rt.anchorMin = rt.anchorMax = new Vector2(0, 1);
                     rt.pivot = new Vector2(0, 1);
                     rt.sizeDelta = new Vector2(SLOT, SLOT);
-                    var slot = go.GetComponent<Slot>();
+                    var slot = go.GetComponent<ItemSlot>();
                     if (slot != null)
                     {
                         try { slot.ShowPlaceholder = false; } catch { }

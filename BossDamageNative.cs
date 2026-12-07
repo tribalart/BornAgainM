@@ -9,7 +9,6 @@ using UnityEngine.UI;
 using UnityEngine.Events;
 using UnityEngine.EventSystems;
 using Il2Cpp;
-using Il2CppRonin.Model.Simulation.Components;
 using Il2CppRonin.Model.Definitions;
 using Il2CppRonin.Model.Enums;
 using Il2CppTMPro;
@@ -95,7 +94,7 @@ namespace BornAgainM
                 foreach (var ch in all)
                 {
                     if (ch == null || ch.Pointer == IntPtr.Zero) continue;
-                    uint id; try { id = ch.EntityId; } catch { continue; }
+                    uint id; try { id = (uint)ch.EntityId; } catch { continue; }
                     if (id != 0) charCache[id] = ch;
                 }
             }
@@ -166,7 +165,7 @@ namespace BornAgainM
             {
                 var desc = la.AttackDescriptor;
                 if (desc == null) return "Unknown";
-                var descOwner = la.AttackDescriptorOwner;
+                var descOwner = la._AttackDescriptorOwner_k__BackingField;
                 if (descOwner == null || descOwner.Pointer == IntPtr.Zero) return "Unknown";
                 string ownerName = descOwner.Name ?? "";
                 string effect = desc.Effect ?? "";
@@ -179,25 +178,26 @@ namespace BornAgainM
             catch { return "Unknown"; }
         }
 
-        static void Postfix(Il2Cpp.WorldObject __instance, Il2Cpp.Attack attack, bool fromPlayer, int __result)
+        static void Postfix(Il2Cpp.WorldObject __instance, Il2Cpp.AttackView attack, bool fromPlayer, int __result)
         {
             try
             {
                 if (__instance == null || __instance.Pointer == IntPtr.Zero) return;
                 if (__result <= 0 || attack == null || attack.Pointer == IntPtr.Zero) return;
 
-                var entity = __instance.TryCast<Il2Cpp.Entity>();
+                var entity = __instance.TryCast<Il2Cpp.EntityView>();
                 if (entity == null) return;
                 string bossName = null; try { bossName = entity.EntityName; } catch { }
                 if (string.IsNullOrEmpty(bossName) || !BossDefs.IsBossName(bossName)) return;
 
-                uint bossId = entity.EntityId;
+                uint bossId = (uint)entity.EntityId;
 
                 var la = attack.LiveAttack;
                 if (la == null || la.Pointer == IntPtr.Zero) return;
-                uint ownerId = la.OwnerId;
+                uint ownerId = (uint)la.OwnerId;
 
-                ulong dedup = la.Id != 0 ? la.Id : (((ulong)ownerId << 32) | la.StartTime);
+                uint attackId = (uint)la._Id_k__BackingField;
+                ulong dedup = attackId != 0 ? attackId : (((ulong)ownerId << 32) | (uint)la.StartTime);
                 if (counted.Contains(dedup)) return;
                 if (counted.Count > COUNTED_CAP) counted.Clear();
                 counted.Add(dedup);

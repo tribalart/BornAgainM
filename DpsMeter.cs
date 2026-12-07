@@ -4,11 +4,9 @@ using HarmonyLib;
 using MelonLoader;
 using UnityEngine;
 using Il2Cpp;
-using Il2CppZero.Game.Shared;
 using Il2CppRonin.Model.Simulation;
 using Il2CppRonin.Model.Enums;
 using Il2CppRonin.Model.Data;
-using Il2CppZero.Game.Client;
 
 namespace BornAgainM
 {
@@ -70,7 +68,7 @@ namespace BornAgainM
                 return;
             }
 
-            try { localEntityId = local.EntityId; } catch { localEntityId = 0; }
+            try { localEntityId = (uint)local.EntityId; } catch { localEntityId = 0; }
             string nm = null;
             try { nm = local.EntityName; } catch { }
             if (string.IsNullOrEmpty(nm)) { try { nm = $"Player_{local.PlayerId}"; } catch { nm = "Player"; } }
@@ -93,7 +91,7 @@ namespace BornAgainM
             Character c = null;
             if (world != null)
             {
-                try { c = world._controlledEntity?.TryCast<Character>(); } catch { }
+                try { c = world.Entities?.Controlled?.TryCast<Character>(); } catch { }
             }
             if (c == null)
             {
@@ -103,7 +101,7 @@ namespace BornAgainM
         }
 
         /// <summary>Called by the HitBy postfixes: record a landed hit if it is the local player's.</summary>
-        internal static void OnHit(WorldObject target, Attack attack, int damage)
+        internal static void OnHit(WorldObject target, AttackView attack, int damage)
         {
             if (!isRecording || damage <= 0) return;
             try
@@ -112,9 +110,10 @@ namespace BornAgainM
                 if (attack == null || attack.Pointer == IntPtr.Zero) return;
                 var la = attack.LiveAttack;
                 if (la == null || la.Pointer == IntPtr.Zero) return;
-                if (la.OwnerId != localEntityId) return;   // only the local player's hits
+                if ((uint)la.OwnerId != localEntityId) return;   // only the local player's hits
 
-                ulong attackKey = la.Id != 0 ? la.Id : (((ulong)la.OwnerId << 32) | la.StartTime);
+                uint attackId = (uint)la._Id_k__BackingField;
+                ulong attackKey = attackId != 0 ? attackId : (((ulong)(uint)la.OwnerId << 32) | (uint)la.StartTime);
                 if (seen.Count > SEEN_CAP) seen.Clear();
                 if (!seen.Add((attackKey, target.Pointer))) return;
 
@@ -199,7 +198,7 @@ namespace BornAgainM
     [HarmonyPatch(typeof(WorldObject), nameof(WorldObject.HitBy))]
     internal static class DpsWorldObjectHitPatch
     {
-        static void Postfix(WorldObject __instance, Attack attack, int __result)
+        static void Postfix(WorldObject __instance, AttackView attack, int __result)
             => DpsMeter.OnHit(__instance, attack, __result);
     }
 
@@ -207,7 +206,7 @@ namespace BornAgainM
     [HarmonyPatch(typeof(Il2Cpp.Environment), nameof(Il2Cpp.Environment.HitBy))]
     internal static class DpsEnvironmentHitPatch
     {
-        static void Postfix(Il2Cpp.Environment __instance, Attack attack, int __result)
+        static void Postfix(Il2Cpp.Environment __instance, AttackView attack, int __result)
             => DpsMeter.OnHit(__instance, attack, __result);
     }
 }

@@ -304,7 +304,7 @@ namespace BornAgainM
                     // Refresh from the bank's own rows (cheap: no FindObjectsOfType scene scan).
                     var rows = bankMenu._bankRows;
                     if (rows == null) break;
-                    var live = new List<Slot>();
+                    var live = new List<ItemSlot>();
                     for (int r = 0; r < rows.Count; r++)
                     {
                         var row = rows[r];
