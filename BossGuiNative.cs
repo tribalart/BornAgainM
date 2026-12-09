@@ -62,7 +62,7 @@ namespace BornAgainM
         }
 
         /// <summary>Display state of a row. The order is the sort order.</summary>
-        private enum State { Alive = 0, AliveFar = 1, Spawnable = 2, Dead = 3 }
+        private enum State { Alive = 0, Spawnable = 1, Dead = 2 }
 
         // Location rows are keyed by location index with this bit set (no collision with entity ids in practice).
         private const uint SPAWN_KEY = 0x80000000u;
@@ -77,9 +77,6 @@ namespace BornAgainM
         private const float SPAWN_SCAN_INTERVAL = 1f;
         private float lastSpawnScan = -999f;
         private readonly System.Collections.Generic.List<(uint key, ushort type, bool active)> locations = new();
-        // Last state seen on the boss entity, per boss type (true = dead). Used when the entity is out of range.
-        private readonly System.Collections.Generic.Dictionary<ushort, bool> lastKnownDead = new();
-
         private const float GRACE = 4f;    // keep a vanished (invisible) boss shown for this long
 
         /// <summary>Per-frame entry point (throttled by SCAN_INTERVAL): build the UI once, keep
@@ -195,12 +192,6 @@ namespace BornAgainM
         private static Entry EntityEntry(uint id, Row row, EntityView ent, bool dead)
             => new Entry { id = id, row = row, ent = ent, state = dead ? State.Dead : State.Alive };
 
-        /// <summary>Record the state seen on a boss entity for its type.</summary>
-        private void Remember(Row row, bool dead)
-        {
-            if (row != null && row.portraitType != 0) lastKnownDead[row.portraitType] = dead;
-        }
-
         /// <summary>Rebuild the boss list: take the current bosses, keep recently-vanished ones for a
         /// grace period, drop the rest, sort alive-first, then position and update each row and the
         /// panel height.</summary>
@@ -236,7 +227,6 @@ namespace BornAgainM
                     }
                     row.lastSeen = Time.time;
                     bool dead = IsDead(boss);
-                    Remember(row, dead);
                     entries.Add(EntityEntry(id, row, boss, dead));
                 }
             }
@@ -257,7 +247,6 @@ namespace BornAgainM
                         // Still in the world (invisible): keep it and update.
                         row.lastSeen = Time.time;
                         bool dead = IsDead(e);
-                        Remember(row, dead);
                         entries.Add(EntityEntry(kv.Key, row, e, dead));
                     }
                     else if (!row.lastDead && Time.time - row.lastSeen <= GRACE)
@@ -322,9 +311,8 @@ namespace BornAgainM
             return CreateRow(ptype);
         }
 
-        /// <summary>Add a row for every boss location of the region whose boss entity is not in range,
-        /// and drop location rows that left the region. State: spawnable when the location bit is
-        /// set, else the last state seen on the entity (alive / dead), else dead.
+        /// <summary>Add a "spawnable" row for every boss location of the region whose location bit is
+        /// set and whose boss entity is not listed; other locations (state unknown) show nothing.
         /// The marker logic of the game (World.GetBossLocations): bit i of World._activeBosses (server
         /// BossSpawnData) enables the i-th entry of Map._bossLocations. That dictionary only stores a
         /// generic marker type (0x2529); the real boss type per position comes from
@@ -345,6 +333,7 @@ namespace BornAgainM
             foreach (var (key, type, bit) in locations)
             {
                 if (shownTypes.Contains(type)) continue;   // boss entity already listed (alive or dead)
+                if (!bit) continue;                        // state unknown: show nothing
                 if (rows.TryGetValue(key, out var row) && row.portraitType != type)
                 {
                     // Same bit index on another map: different boss, rebuild the row.
@@ -362,14 +351,9 @@ namespace BornAgainM
                     row.nameTmp.text = name;
                     rows[key] = row;
                 }
-                State state;
-                if (bit) state = State.Spawnable;
-                else if (lastKnownDead.TryGetValue(type, out bool wasDead)) state = wasDead ? State.Dead : State.AliveFar;
-                else state = State.Dead;
-                if (bit) lastKnownDead.Remove(type);   // new spawn cycle: forget the previous state
                 active.Add(key);
                 row.lastSeen = Time.time;
-                entries.Add(new Entry { id = key, row = row, ent = null, state = state });
+                entries.Add(new Entry { id = key, row = row, ent = null, state = State.Spawnable });
             }
 
             var toRemove = new System.Collections.Generic.List<uint>();
@@ -395,7 +379,6 @@ namespace BornAgainM
             {
                 lastMapPtr = BossSpawnTable.MapPtr;
                 stickyRegion = null;
-                lastKnownDead.Clear();
             }
             string region = null;
             if (sameMap)                             // table built for another map: show nothing
@@ -473,7 +456,6 @@ namespace BornAgainM
             switch (state)
             {
                 case State.Spawnable: label = "spawnable"; name = new Color(1f, .78f, .3f, 1f); text = new Color(1f, .85f, .45f, 1f); break;
-                case State.AliveFar: label = "alive (out of range)"; name = Color.white; text = new Color(.7f, 1f, .7f, 1f); break;
                 default: label = "dead"; name = new Color(1f, .4f, .4f, 1f); text = new Color(1f, .5f, .5f, 1f); break;
             }
             if (row.nameTmp != null) row.nameTmp.color = name;
