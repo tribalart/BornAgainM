@@ -58,20 +58,27 @@ namespace BornAgainM
             public ushort portraitType;
             public float lastSeen;      // last time seen alive/present
             public bool lastDead;       // last known dead state (used for sorting)
-            public bool spawnable;      // row built from World.GetBossLocations (no entity)
+            public bool location;       // row built from a boss location of the region (no entity)
         }
 
-        // Spawnable rows are keyed by boss type with this bit set (no collision with entity ids in practice).
+        /// <summary>Display state of a row. The order is the sort order.</summary>
+        private enum State { Alive = 0, AliveFar = 1, Spawnable = 2, Dead = 3 }
+
+        // Location rows are keyed by location index with this bit set (no collision with entity ids in practice).
         private const uint SPAWN_KEY = 0x80000000u;
         private string lastRegion;
+        private string stickyRegion;       // last non-null player region (tiles without zone keep it)
         private uint lastMask;
         private int lastVersion = -1;
+        private IntPtr lastMapPtr;
         private readonly System.Collections.Generic.List<int> zoneCandidates = new();
         private const float MAP_SEARCH_INTERVAL = 5f;   // FindObjectsOfTypeAll<MapMinimap> retry period
         private float lastMapSearch = -999f;
         private const float SPAWN_SCAN_INTERVAL = 1f;
         private float lastSpawnScan = -999f;
-        private readonly System.Collections.Generic.List<(uint key, ushort type)> spawnable = new();
+        private readonly System.Collections.Generic.List<(uint key, ushort type, bool active)> locations = new();
+        // Last state seen on the boss entity, per boss type (true = dead). Used when the entity is out of range.
+        private readonly System.Collections.Generic.Dictionary<ushort, bool> lastKnownDead = new();
 
         private const float GRACE = 4f;    // keep a vanished (invisible) boss shown for this long
 
@@ -183,10 +190,16 @@ namespace BornAgainM
             catch { }
         }
 
-        private struct Entry { public uint id; public Row row; public EntityView ent; public bool dead; public bool spawnable; }
+        private struct Entry { public uint id; public Row row; public EntityView ent; public State state; }
 
-        /// <summary>Sort rank: alive 0, spawnable 1, dead 2.</summary>
-        private static int Rank(Entry e) => e.spawnable ? 1 : (e.dead ? 2 : 0);
+        private static Entry EntityEntry(uint id, Row row, EntityView ent, bool dead)
+            => new Entry { id = id, row = row, ent = ent, state = dead ? State.Dead : State.Alive };
+
+        /// <summary>Record the state seen on a boss entity for its type.</summary>
+        private void Remember(Row row, bool dead)
+        {
+            if (row != null && row.portraitType != 0) lastKnownDead[row.portraitType] = dead;
+        }
 
         /// <summary>Rebuild the boss list: take the current bosses, keep recently-vanished ones for a
         /// grace period, drop the rest, sort alive-first, then position and update each row and the
@@ -222,7 +235,9 @@ namespace BornAgainM
                         rows[id] = row;
                     }
                     row.lastSeen = Time.time;
-                    entries.Add(new Entry { id = id, row = row, ent = boss, dead = IsDead(boss) });
+                    bool dead = IsDead(boss);
+                    Remember(row, dead);
+                    entries.Add(EntityEntry(id, row, boss, dead));
                 }
             }
 
@@ -234,19 +249,21 @@ namespace BornAgainM
                 {
                     if (present.Contains(kv.Key)) continue;
                     var row = kv.Value;
-                    if (row.spawnable) continue;   // handled in step 2b
+                    if (row.location) continue;   // handled in step 2b
                     EntityView e = null;
                     try { e = world.GetEntity((int)kv.Key); } catch { }
                     if (e != null)
                     {
                         // Still in the world (invisible): keep it and update.
                         row.lastSeen = Time.time;
-                        entries.Add(new Entry { id = kv.Key, row = row, ent = e, dead = IsDead(e) });
+                        bool dead = IsDead(e);
+                        Remember(row, dead);
+                        entries.Add(EntityEntry(kv.Key, row, e, dead));
                     }
                     else if (!row.lastDead && Time.time - row.lastSeen <= GRACE)
                     {
                         // Vanished while alive (HP > 0): keep it for the grace period.
-                        entries.Add(new Entry { id = kv.Key, row = row, ent = null, dead = false });
+                        entries.Add(EntityEntry(kv.Key, row, null, false));
                     }
                     else
                     {
@@ -257,13 +274,13 @@ namespace BornAgainM
                 foreach (var k in toRemove) rows.Remove(k);
             }
 
-            // 2b. Spawnable bosses of the player's region (bit set in World._activeBosses, the same
-            // flag that shows the boss marker on the map).
-            RefreshSpawnable(world, entries);
+            // 2b. Every boss location of the player's region without a boss entity in range: state
+            // from World._activeBosses (spawnable) or the last state seen on the entity.
+            RefreshLocations(world, entries);
 
-            // 3. Sort: alive, then spawnable, then dead (stable on insertion order).
+            // 3. Sort by state (stable on insertion order).
             var keyed = new System.Collections.Generic.List<(int rank, int idx, Entry e)>(entries.Count);
-            for (int i = 0; i < entries.Count; i++) keyed.Add((Rank(entries[i]), i, entries[i]));
+            for (int i = 0; i < entries.Count; i++) keyed.Add(((int)entries[i].state, i, entries[i]));
             keyed.Sort((a, b) => a.rank != b.rank ? a.rank.CompareTo(b.rank) : a.idx.CompareTo(b.idx));
             for (int i = 0; i < keyed.Count; i++) entries[i] = keyed[i].e;
 
@@ -273,7 +290,7 @@ namespace BornAgainM
                 var en = entries[idx];
                 en.row.go.GetComponent<RectTransform>().anchoredPosition =
                     new Vector2(0, -idx * (ROW_H + ROW_GAP));
-                if (en.spawnable) { try { UpdateSpawnableRow(en.row); } catch { } }
+                if (en.row.location) { try { UpdateLocationRow(en.row, en.state); } catch { } }
                 else if (en.ent != null) { try { UpdateRow(en.row, en.ent); } catch { } }
             }
 
@@ -305,25 +322,27 @@ namespace BornAgainM
             return CreateRow(ptype);
         }
 
-        /// <summary>Add spawnable-boss entries and drop spawnable rows that are no longer active.
+        /// <summary>Add a row for every boss location of the region whose boss entity is not in range,
+        /// and drop location rows that left the region. State: spawnable when the location bit is
+        /// set, else the last state seen on the entity (alive / dead), else dead.
         /// The marker logic of the game (World.GetBossLocations): bit i of World._activeBosses (server
         /// BossSpawnData) enables the i-th entry of Map._bossLocations. That dictionary only stores a
         /// generic marker type (0x2529); the real boss type per position comes from
         /// <see cref="BossSpawnTable"/> (filled by the LoadMapFile postfix). The mask/dictionary walk
         /// runs at most once per second; other refreshes reuse the cached result.</summary>
-        private void RefreshSpawnable(World world, System.Collections.Generic.List<Entry> entries)
+        private void RefreshLocations(World world, System.Collections.Generic.List<Entry> entries)
         {
             if (Time.time - lastSpawnScan >= SPAWN_SCAN_INTERVAL)
             {
                 lastSpawnScan = Time.time;
-                ScanSpawnable(world);
+                ScanLocations(world);
             }
 
             var shownTypes = new System.Collections.Generic.HashSet<ushort>();
             foreach (var e in entries) if (e.row != null && e.row.portraitType != 0) shownTypes.Add(e.row.portraitType);
 
             var active = new System.Collections.Generic.HashSet<uint>();
-            foreach (var (key, type) in spawnable)
+            foreach (var (key, type, bit) in locations)
             {
                 if (shownTypes.Contains(type)) continue;   // boss entity already listed (alive or dead)
                 if (rows.TryGetValue(key, out var row) && row.portraitType != type)
@@ -339,18 +358,23 @@ namespace BornAgainM
                     if (name == null) continue;             // unresolved name: do not list
                     row = CreateRow(type);
                     if (row == null) continue;
-                    row.spawnable = true;
+                    row.location = true;
                     row.nameTmp.text = name;
                     rows[key] = row;
                 }
+                State state;
+                if (bit) state = State.Spawnable;
+                else if (lastKnownDead.TryGetValue(type, out bool wasDead)) state = wasDead ? State.Dead : State.AliveFar;
+                else state = State.Dead;
+                if (bit) lastKnownDead.Remove(type);   // new spawn cycle: forget the previous state
                 active.Add(key);
                 row.lastSeen = Time.time;
-                entries.Add(new Entry { id = key, row = row, ent = null, dead = false, spawnable = true });
+                entries.Add(new Entry { id = key, row = row, ent = null, state = state });
             }
 
             var toRemove = new System.Collections.Generic.List<uint>();
             foreach (var kv in rows)
-                if (kv.Value.spawnable && !active.Contains(kv.Key)) toRemove.Add(kv.Key);
+                if (kv.Value.location && !active.Contains(kv.Key)) toRemove.Add(kv.Key);
             foreach (var k in toRemove)
             {
                 try { if (rows[k].go != null) UnityEngine.Object.Destroy(rows[k].go); } catch { }
@@ -358,19 +382,29 @@ namespace BornAgainM
             }
         }
 
-        /// <summary>Spawnable bosses of the player's region. Reads two values (player region,
-        /// World._activeBosses); when neither changed since the last scan (and no map was reloaded)
-        /// the cached result is kept. The region candidates (boss locations whose area-zone region
-        /// equals the player's) are only recomputed when the region changes.</summary>
-        private void ScanSpawnable(World world)
+        /// <summary>Boss locations of the player's region, one per boss type, with their
+        /// World._activeBosses bit. Reads two values (player region, World._activeBosses); when
+        /// neither changed since the last scan (and no map was reloaded) the cached result is kept.
+        /// A tile without area zone keeps the last region instead of clearing the list.</summary>
+        private void ScanLocations(World world)
         {
-            string region = PlayerRegion(world);   // tile without zone: null -> no spawnable shown
             bool sameMap = false;
             try { sameMap = world._map != null && world._map.Pointer == BossSpawnTable.MapPtr; } catch { }
-            if (!sameMap) region = null;             // table built for another map: show nothing
+            int ver = BossSpawnTable.Version;
+            if (BossSpawnTable.MapPtr != lastMapPtr)   // new map: forget region and boss states
+            {
+                lastMapPtr = BossSpawnTable.MapPtr;
+                stickyRegion = null;
+                lastKnownDead.Clear();
+            }
+            string region = null;
+            if (sameMap)                             // table built for another map: show nothing
+            {
+                region = PlayerRegion(world) ?? stickyRegion;
+                stickyRegion = region;
+            }
             uint mask = 0;
             try { mask = world._activeBosses; } catch { }
-            int ver = BossSpawnTable.Version;
             if (region == lastRegion && mask == lastMask && ver == lastVersion) return;
 
             var locs = BossSpawnTable.Locations;
@@ -381,12 +415,25 @@ namespace BornAgainM
                     for (int i = 0; i < locs.Count && i < 32; i++)
                         if (locs[i].type != 0 && locs[i].region == region)
                             zoneCandidates.Add(i);
+                MelonLogger.Msg($"[BossMonitorNative] region '{region}': {zoneCandidates.Count} boss location(s) of {locs.Count}");
             }
             lastRegion = region; lastMask = mask; lastVersion = ver;
 
-            spawnable.Clear();
+            // One entry per boss type (shared spawns): active when any of its locations is active.
+            locations.Clear();
+            var index = new System.Collections.Generic.Dictionary<ushort, int>();
             foreach (int i in zoneCandidates)
-                if (((mask >> i) & 1u) != 0) spawnable.Add((SPAWN_KEY | (uint)i, locs[i].type));
+            {
+                bool bit = ((mask >> i) & 1u) != 0;
+                ushort type = locs[i].type;
+                if (index.TryGetValue(type, out int at))
+                {
+                    if (bit) locations[at] = (locations[at].key, type, true);
+                    continue;
+                }
+                index[type] = locations.Count;
+                locations.Add((SPAWN_KEY | (uint)i, type, bit));
+            }
         }
 
         /// <summary>Region of the player's tile: area zone found like World.SetCameraPosition
@@ -417,17 +464,24 @@ namespace BornAgainM
             return null;
         }
 
-        /// <summary>Spawnable row: amber name, no HP bar, "spawnable" label.</summary>
-        private void UpdateSpawnableRow(Row row)
+        /// <summary>Location row (no entity in range): no HP bar, state label and colors.</summary>
+        private void UpdateLocationRow(Row row, State state)
         {
             if (row.portraitType != 0 && row.portraitImg != null && row.portraitImg.sprite == null)
                 SetPortraitSprite(row, row.portraitType);
-            if (row.nameTmp != null) row.nameTmp.color = new Color(1f, .78f, .3f, 1f);
+            string label; Color name, text;
+            switch (state)
+            {
+                case State.Spawnable: label = "spawnable"; name = new Color(1f, .78f, .3f, 1f); text = new Color(1f, .85f, .45f, 1f); break;
+                case State.AliveFar: label = "alive (out of range)"; name = Color.white; text = new Color(.7f, 1f, .7f, 1f); break;
+                default: label = "dead"; name = new Color(1f, .4f, .4f, 1f); text = new Color(1f, .5f, .5f, 1f); break;
+            }
+            if (row.nameTmp != null) row.nameTmp.color = name;
             if (row.hpBar != null) row.hpBar.SetActive(false);
             if (row.hpTmp != null)
             {
-                row.hpTmp.text = "spawnable";
-                row.hpTmp.color = new Color(1f, .85f, .45f, 1f);
+                row.hpTmp.text = label;
+                row.hpTmp.color = text;
                 row.hpTmp.alignment = TextAlignmentOptions.Left;
             }
         }
@@ -691,11 +745,16 @@ namespace BornAgainM
                 }
             }
 
-            // Walk the dictionary the game just filled, in its order (= bit order), and attach the
-            // real boss type and the area zone of each location.
+            BuildLocations(world?._map);
+        }
+
+        /// <summary>Walk Map._bossLocations in its order (= bit order) and attach the real boss type
+        /// and the area zone of each location.</summary>
+        private static void BuildLocations(Map map)
+        {
+            Locations.Clear();
             try
             {
-                var map = world?._map;
                 var dict = map?._bossLocations;
                 if (dict != null)
                     foreach (var kv in dict)
@@ -707,6 +766,24 @@ namespace BornAgainM
                     }
             }
             catch { }
+        }
+
+        /// <summary>The boss locations can also be set outside LoadMapFile (World.SetBossSpawns):
+        /// rebuild the list for the game world's map. During LoadMapFile the LoadMapFile postfix
+        /// rebuilds it again with the new table.</summary>
+        [HarmonyLib.HarmonyPatch(typeof(Map), nameof(Map.SetBossSpawns))]
+        internal static class SetBossSpawnsPatch
+        {
+            static void Postfix(Map __instance)
+            {
+                try
+                {
+                    if (__instance == null || __instance.Pointer != MapPtr) return;
+                    BuildLocations(__instance);
+                    Version++;
+                }
+                catch (Exception ex) { MelonLogger.Error($"[BossSpawnTable] {ex}"); }
+            }
         }
     }
 }
