@@ -207,12 +207,11 @@ namespace BornAgainM
             // 1. Bosses currently returned by GetBosses().
             if (bosses != null)
             {
-                int count = 0;
-                try { count = bosses.Count(); } catch { count = 0; }
-                for (int i = 0; i < count; i++)
+                // Bosses is a Dictionary.ValueCollection: snapshot it before use.
+                var snapshot = new System.Collections.Generic.List<EntityView>();
+                try { foreach (var b in bosses) snapshot.Add(b); } catch { }
+                foreach (var boss in snapshot)
                 {
-                    EntityView boss;
-                    try { boss = bosses.ElementAt(i); } catch { continue; }
                     if (boss == null) continue;
                     if (BossDefs.IsClone(boss)) continue;   // boss clones (Clone flag), e.g. Kitsune's
                     uint id;
