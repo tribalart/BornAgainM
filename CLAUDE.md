@@ -34,14 +34,14 @@ Internal tool `tools/builddump/BuildDump.cs` (same rule: never published). Dump 
 Steam / MelonLoader version memo: `MELON_version_switch_fix.md` (read only if there is a generation/loading problem).
 
 ## gamemap/ — map of the GameAssembly (BornAgain1 version, Ghidra + Il2CppDumper of 18/11/2026)
-Names: `Namespace.Type$$Méthode` (types without a namespace: `WorldObject$$HitBy`). Game code only (Assembly-CSharp, Ronin.*, Zero.*, UnnamedStudios.*).
-- `index.tsv` — `type  kind  namespace  assembly  base  fichier`. Find a type: Grep `^NomType\t` in gamemap/index.tsv.
+Names: `Namespace.Type$$Method` (types without a namespace: `WorldObject$$HitBy`). Game code only (Assembly-CSharp, Ronin.*, Zero.*, UnnamedStudios.*).
+- `index.tsv` — `type  kind  namespace  assembly  base  fichier`. Find a type: Grep `^TypeName\t` in gamemap/index.tsv.
 - `types/<asm>/<ns>/<Type>.cs` — declaration (fields + offsets, methods + VA + slot). All assemblies, including Unity/System.
-- `code/<asm>/<ns>/<Type>.c` — Ghidra pseudo-C per method, block `// ===== Type$$Méthode @VA` followed by `// calls:`, `// vcalls:`, `// called-by:`, `// string:`. Field accesses annotated `/*Type.champ*/`, virtual calls `/*vcall Type$$M*/`.
-  Read a method: Grep `===== Type\$\$Méthode` (-n) in the file, then Read that range.
-- `xref/callers.tsv` — `appelé  appelant  [virtual]`: Grep `^Type\$\$Méthode\t` = who calls it (includes virtual calls).
-- `xref/calls.tsv` — `appelant  appelé  [virtual]`.
-- `xref/fields.tsv` — `Type.champ  R|W  méthode`: Grep `^Type\.champ\t` = who reads/writes the field.
+- `code/<asm>/<ns>/<Type>.c` — Ghidra pseudo-C per method, block `// ===== Type$$Method @VA` followed by `// calls:`, `// vcalls:`, `// called-by:`, `// string:`. Field accesses annotated `/*Type.field*/`, virtual calls `/*vcall Type$$M*/`.
+  Read a method: Grep `===== Type\$\$Method` (-n) in the file, then Read that range.
+- `xref/callers.tsv` — `callee  caller  [virtual]`: Grep `^Type\$\$Method\t` = who calls it (includes virtual calls).
+- `xref/calls.tsv` — `caller  callee  [virtual]`.
+- `xref/fields.tsv` — `Type.field  R|W  méthode`: Grep `^Type\.field\t` = who reads/writes the field.
 - Search by concept (e.g. minimap): Grep `-i` on the names in index.tsv, then types/, then code/.
 Limits: calls via interface/delegate/UnityEvent are absent from the graph; a vcall is named by the method of the base slot (overrides are `Sous-classe$$M` in index/types); field annotation only when the type of the variable is inferred (parameters, this, loaded fields); no Unity data (prefabs, scenes) nor downloaded data.
 Regenerate (new game version, Ghidra closed): `.\tools\gamemap\build.ps1` — do not run without a request.

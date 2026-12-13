@@ -39,8 +39,8 @@ sprites and names); the log reports the non-crystal items that fell into the Cry
 
 ## Place a boss by hand (ExtraBosses)
 Take a screenshot of the Boss Map, locate two markers with known coordinates (e.g. Djinn and Mysterious
-Head), deduce the scale s (px/tile) and the origin from them: `x_écran = a + (x + 1,5)·s`,
-`y_écran = b − (y + 1,5)·s`; invert for the desired point. Precision ≈ 1 tile.
+Head), deduce the scale s (px/tile) and the origin from them: `x_screen = a + (x + 1,5)·s`,
+`y_screen = b − (y + 1,5)·s`; invert for the desired point. Precision ≈ 1 tile.
 
 ## Origin of the current table
 Established outside the game from Wys's "loottable" image (world bosses) by automatic comparison of the
