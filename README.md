@@ -61,6 +61,7 @@ Targets `net6.0`. The project references the game's Il2Cpp assemblies from a loc
 - **Boss names**: `BossDefs.cs`
 - **The buttons on the screen edges**: `SideOverlays.cs`
 - **Your game folder**: `<GameDir>` in `BornAgainM.csproj`
+- **The tools** (in `tools/`): `gamemap/` and `ghidra/` rebuild the map of the game's code after a game update; `lootexport/` and `builddump/` export item, boss and class data from the running game. How to use them: `CLAUDE.md`
 
 Related mods: [BornAgainSandbox](https://github.com/tribalart/BornAgainSandbox) (play offline) and
 [BornAgainBot](https://github.com/tribalart/BornAgainBot) (combat bot).
