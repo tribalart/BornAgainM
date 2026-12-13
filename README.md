@@ -49,3 +49,18 @@ Targets `net6.0`. The project references the game's Il2Cpp assemblies from a loc
 
 - From what I understand, the client handles **Damage Over Time** as a world message without an `ownerId`,
   which makes it impossible to attribute DoT damage correctly on the client side.
+
+## Where to change things
+
+- **Online Players**: `OnlinePlayersNative.cs`
+- **Boss Monitor**: `BossGuiNative.cs`
+- **Boss Damage**: `BossDamageNative.cs`
+- **Personal DPS meter**: `DpsMeter.cs`
+- **Bank sorter**: `BankManager.cs`
+- **Boss Map**: `LootMapNative.cs`, and the loot tables in `LootTableData.cs`
+- **Boss names**: `BossDefs.cs`
+- **The buttons on the screen edges**: `SideOverlays.cs`
+- **Your game folder**: `<GameDir>` in `BornAgainM.csproj`
+
+Related mods: [BornAgainSandbox](https://github.com/tribalart/BornAgainSandbox) (play offline) and
+[BornAgainBot](https://github.com/tribalart/BornAgainBot) (combat bot).
