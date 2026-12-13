@@ -41,7 +41,7 @@ Names: `Namespace.Type$$Method` (types without a namespace: `WorldObject$$HitBy`
   Read a method: Grep `===== Type\$\$Method` (-n) in the file, then Read that range.
 - `xref/callers.tsv` — `callee  caller  [virtual]`: Grep `^Type\$\$Method\t` = who calls it (includes virtual calls).
 - `xref/calls.tsv` — `caller  callee  [virtual]`.
-- `xref/fields.tsv` — `Type.field  R|W  méthode`: Grep `^Type\.field\t` = who reads/writes the field.
+- `xref/fields.tsv` — `Type.field  R|W  method`: Grep `^Type\.field\t` = who reads/writes the field.
 - Search by concept (e.g. minimap): Grep `-i` on the names in index.tsv, then types/, then code/.
 Limits: calls via interface/delegate/UnityEvent are absent from the graph; a vcall is named by the method of the base slot (overrides are `Sous-classe$$M` in index/types); field annotation only when the type of the variable is inferred (parameters, this, loaded fields); no Unity data (prefabs, scenes) nor downloaded data.
 Regenerate (new game version, Ghidra closed): `.\tools\gamemap\build.ps1` — do not run without a request.
