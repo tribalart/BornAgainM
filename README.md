@@ -64,3 +64,5 @@ Targets `net6.0`. The project references the game's Il2Cpp assemblies from a loc
 
 Related mods: [BornAgainSandbox](https://github.com/tribalart/BornAgainSandbox) (play offline) and
 [BornAgainBot](https://github.com/tribalart/BornAgainBot) (combat bot).
+
+But it's a cool game!
