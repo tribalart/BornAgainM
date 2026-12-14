@@ -16,6 +16,28 @@ using Il2CppTMPro;
 namespace BornAgainM
 {
     /// <summary>
+    /// Rejects a hit already seen: the HitBy postfixes can run twice for one game hit (Environment.HitBy
+    /// calls the base method, and both are hooked). The game recycles attack ids, so the id alone does not
+    /// identify an attack: the start time and owner tell a new attack from an old one with the same id, the
+    /// hit phase separates the successive hits of a multi-hit attack, and the target separates the entities
+    /// hit by the same attack.
+    /// </summary>
+    internal class HitFilter
+    {
+        private const int CAP = 20000;
+        private readonly HashSet<(int id, int startTime, int ownerId, byte phase, IntPtr target)> seen = new();
+
+        /// <summary>True the first time this hit is seen.</summary>
+        public bool IsNew(LiveAttack la, IntPtr target)
+        {
+            if (seen.Count > CAP) seen.Clear();
+            return seen.Add((la._Id_k__BackingField, la.StartTime, la.OwnerId, la.HitPhase, target));
+        }
+
+        public void Clear() => seen.Clear();
+    }
+
+    /// <summary>
     /// Harmony patch that records damage dealt to bosses, broken down boss → instance → player →
     /// attack type.
     ///
@@ -59,8 +81,7 @@ namespace BornAgainM
 
         // Attacker name resolution.
         private static readonly Dictionary<uint, Character> charCache = new();
-        private static readonly HashSet<ulong> counted = new();
-        private const int COUNTED_CAP = 20000;
+        private static readonly HitFilter counted = new();
 
         private class Pending
         {
@@ -196,11 +217,7 @@ namespace BornAgainM
                 if (la == null || la.Pointer == IntPtr.Zero) return;
                 uint ownerId = (uint)la.OwnerId;
 
-                uint attackId = (uint)la._Id_k__BackingField;
-                ulong dedup = attackId != 0 ? attackId : (((ulong)ownerId << 32) | (uint)la.StartTime);
-                if (counted.Contains(dedup)) return;
-                if (counted.Count > COUNTED_CAP) counted.Clear();
-                counted.Add(dedup);
+                if (!counted.IsNew(la, __instance.Pointer)) return;
 
                 int armorDamage = 0; try { armorDamage = attack.ArmorDamage; } catch { }
                 bool isTrue = false; try { isTrue = la.TrueDamage; } catch { }

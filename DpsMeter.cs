@@ -17,12 +17,11 @@ namespace BornAgainM
     /// Only effective hits count: the damage comes from the <c>HitBy</c> result of the entity hit
     /// (post-mitigation), not from the attacks fired. Enemies go through <c>WorldObject.HitBy</c>
     /// (Enemy.HitBy calls it); map objects such as the town training dummy go through
-    /// <c>Environment.HitBy</c>, which does not call the base method, so both are hooked.
+    /// <c>Environment.HitBy</c>. Both are hooked, and <see cref="HitFilter"/> keeps one record per hit.
     /// </summary>
     internal class DpsMeter
     {
         private const float DPS_DURATION = 20f;
-        private const int SEEN_CAP = 20000;
 
         private static bool isRecording;
         private static float startTime;
@@ -30,9 +29,7 @@ namespace BornAgainM
         private static string localName = "";
         private static readonly List<HitInfo> hits = new();
 
-        // One hit per (attack, target): the Harmony postfix may run twice for one game call, and an
-        // attack registers at most once on a given target.
-        private static readonly HashSet<(ulong, IntPtr)> seen = new();
+        private static readonly HitFilter seen = new();
 
         /// <summary>One landed hit.</summary>
         private struct HitInfo
@@ -112,10 +109,7 @@ namespace BornAgainM
                 if (la == null || la.Pointer == IntPtr.Zero) return;
                 if ((uint)la.OwnerId != localEntityId) return;   // only the local player's hits
 
-                uint attackId = (uint)la._Id_k__BackingField;
-                ulong attackKey = attackId != 0 ? attackId : (((ulong)(uint)la.OwnerId << 32) | (uint)la.StartTime);
-                if (seen.Count > SEEN_CAP) seen.Clear();
-                if (!seen.Add((attackKey, target.Pointer))) return;
+                if (!seen.IsNew(la, target.Pointer)) return;
 
                 bool isTrue = false; try { isTrue = la.TrueDamage; } catch { }
                 bool isCrit = false;
