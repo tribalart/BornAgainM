@@ -46,6 +46,7 @@
 		<Compile Include="BossDefs.cs" />
 		<Compile Include="LootMapNative.cs" />
 		<Compile Include="LootTableData.cs" />
+		<Compile Include="AttackIndicators.cs" />
 	</ItemGroup>
 	
 	<Target Name="PostBuild" AfterTargets="PostBuildEvent">

@@ -23,6 +23,7 @@ namespace BornAgainM
         private DpsMeter dpsMeter;                   // personal DPS meter (DpsMeter.cs)
         private BossDamageNative bossDamage;         // boss damage meter (BossDamageNative.cs)
         private LootMapNative lootMap;               // boss map (LootMapNative.cs)
+        private AttackIndicators attackIndicators;   // game's attack indicators on/off (AttackIndicators.cs)
 
         /// <summary>Create the features and apply the Harmony patches on load.</summary>
         public override void OnInitializeMelon()
@@ -36,6 +37,7 @@ namespace BornAgainM
             dpsMeter = new DpsMeter();
             bossDamage = new BossDamageNative();
             lootMap = new LootMapNative();
+            attackIndicators = new AttackIndicators();
 
             var harmony = new HarmonyLib.Harmony("com.bornagainm.mod");
             harmony.PatchAll();
@@ -62,6 +64,7 @@ namespace BornAgainM
             bossDamage?.Update();
             dpsMeter?.Update();
             lootMap?.Update();
+            attackIndicators?.Update();
         }
 
         /// <summary>GameScene initialized (definitions are loaded by then): build the boss name list (once).</summary>
