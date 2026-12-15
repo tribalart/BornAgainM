@@ -24,6 +24,10 @@ not meant to break the game, affect anyone's journey, or gain an unfair advantag
 - **Boss Map** — an interactive world map showing every boss at its spawn location, plus the dungeon
   lords. Click a boss to see its loot table, sorted by chest, and hover an item for its native in-game tooltip.
   Loot tables are based on the information currently available and may be incomplete.
+- **Indicators** — an on/off button that brings back the game's own attack indicators (the line, circle or
+  arc drawn while an enemy attack winds up) for every enemy attack; the game still draws them, but only for
+  a few attacks. Off by default, the choice is remembered. Display only: it switches a display flag of the
+  attack definitions in memory, and switching it off puts back what the game loaded.
 
 ## Install
 
